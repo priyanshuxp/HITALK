@@ -1,8 +1,9 @@
-// frontend/src/components/Room.tsx 
 import { useEffect, useRef, useState } from "react";
 import { Socket, io } from "socket.io-client";
+import { Mic, MicOff, Video, VideoOff, MessageSquare, Settings, SkipForward } from "lucide-react";
 
-const URL = "http://localhost:3000";
+// const URL = "http://localhost:3000";
+const URL = import.meta.env.VITE_SOCKET_URL;
 
 export const Room = ({
     name,
@@ -20,18 +21,19 @@ export const Room = ({
     const [remoteVideoTrack, setRemoteVideoTrack] = useState<MediaStreamTrack | null>(null);
     const [remoteAudioTrack, setRemoteAudioTrack] = useState<MediaStreamTrack | null>(null);
     const [remoteMediaStream, setRemoteMediaStream] = useState<MediaStream | null>(null);
-    const [partnerLeft, setPartnerLeft] = useState(false); // Track if partner left
+    const [partnerLeft, setPartnerLeft] = useState(false);
     const [isAudioMuted, setIsAudioMuted] = useState(false);
     const [isVideoOff, setIsVideoOff] = useState(false);
     const [currentRoomId, setCurrentRoomId] = useState<string | null>(null);
     const [messages, setMessages] = useState<{text: string, sender: 'me' | 'stranger', timestamp: number}[]>([]);
     const [inputMessage, setInputMessage] = useState("");
+    const [isChatOpen, setIsChatOpen] = useState(false);
+    const [unreadCount, setUnreadCount] = useState(0);
     const remoteVideoRef = useRef<HTMLVideoElement>(null);
     const localVideoRef = useRef<HTMLVideoElement>(null);
     const chatEndRef = useRef<HTMLDivElement>(null);
 
     const cleanupConnection = () => {
-        // Close peer connections
         if (sendingPc) {
             sendingPc.close();
             setSendingPc(null);
@@ -41,28 +43,24 @@ export const Room = ({
             setReceivingPc(null);
         }
         
-        // Clear remote tracks
         setRemoteVideoTrack(null);
         setRemoteAudioTrack(null);
         setRemoteMediaStream(null);
         
-        // Clear remote video
         if (remoteVideoRef.current) {
             remoteVideoRef.current.srcObject = null;
         }
         
-        // Clear chat messages
         setMessages([]);
         setCurrentRoomId(null);
+        setUnreadCount(0);
     };
 
     const handleNext = () => {
         cleanupConnection();
         setPartnerLeft(false);
-        setLobby(true); // Show waiting state
+        setLobby(true);
         
-        // Emit next event to server
-        // Server will automatically match with someone if available
         if (socket) {
             socket.emit("next");
         }
@@ -82,6 +80,13 @@ export const Room = ({
         }
     };
 
+    const toggleChat = () => {
+        setIsChatOpen(!isChatOpen);
+        if (!isChatOpen) {
+            setUnreadCount(0);
+        }
+    };
+
     const sendMessage = () => {
         if (inputMessage.trim() && currentRoomId && socket) {
             console.log("=== SENDING MESSAGE ===");
@@ -90,14 +95,12 @@ export const Room = ({
             console.log("Socket connected:", socket.connected);
             console.log("Socket ID:", socket.id);
             
-            // Add to local messages
             setMessages(prev => [...prev, {
                 text: inputMessage,
                 sender: 'me',
                 timestamp: Date.now()
             }]);
             
-            // Send to server
             socket.emit("send-message", {
                 message: inputMessage,
                 roomId: currentRoomId
@@ -234,7 +237,6 @@ export const Room = ({
             console.log("Received answer, roomId:", roomId);
             setLobby(false);
             setPartnerLeft(false);
-            // Set the room ID here too in case it wasn't set earlier
             setCurrentRoomId(roomId);
             console.log("Room ID set to:", roomId);
             setSendingPc(pc => {
@@ -249,7 +251,6 @@ export const Room = ({
             setPartnerLeft(false);
         })
 
-        // Receive message from stranger
         socket.on("receive-message", ({message, timestamp}) => {
             console.log("Received message from stranger:", message);
             setMessages(prev => [...prev, {
@@ -257,22 +258,24 @@ export const Room = ({
                 sender: 'stranger',
                 timestamp
             }]);
+            
+            if (!isChatOpen) {
+                setUnreadCount(prev => prev + 1);
+            }
         });
 
-        // When partner clicks "Next" button
         socket.on("user-left", () => {
             console.log("Partner clicked Next");
             cleanupConnection();
             setPartnerLeft(true);
-            setLobby(false); // Not in lobby, but partner left
+            setLobby(false);
         });
 
-        // When partner's browser closes/disconnects
         socket.on("user-disconnected", () => {
             console.log("Partner disconnected (browser closed)");
             cleanupConnection();
             setPartnerLeft(true);
-            setLobby(false); // Not in lobby, but partner disconnected
+            setLobby(false);
         });
 
         socket.on("add-ice-candidate", ({candidate, type}) => {
@@ -315,347 +318,203 @@ export const Room = ({
         }
     }, [localVideoRef])
 
-    // Auto-scroll chat to bottom when new messages arrive
     useEffect(() => {
         chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }, [messages]);
 
+    useEffect(() => {
+        if (isChatOpen) {
+            setUnreadCount(0);
+        }
+    }, [isChatOpen]);
+
     return (
-        <div style={{
-            minHeight: '100vh',
-            background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-            padding: '20px',
-            fontFamily: 'Arial, sans-serif'
-        }}>
-            <div style={{
-                maxWidth: '1200px',
-                margin: '0 auto'
-            }}>
-                <div style={{
-                    background: 'white',
-                    borderRadius: '20px',
-                    padding: '30px',
-                    boxShadow: '0 10px 40px rgba(0,0,0,0.2)',
-                    marginBottom: '20px'
-                }}>
-                    <h2 style={{
-                        color: '#667eea',
-                        margin: '0 0 10px 0',
-                        fontSize: '1.8em'
-                    }}>Welcome, {name}!</h2>
+        <div className="flex flex-col h-screen overflow-hidden bg-black">
+            {/* Main Content Area */}
+            <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
+                {/* Left Side - Stranger (Desktop) / Top (Mobile) */}
+                <div className="flex-1 bg-black relative flex items-center justify-center">
+                    <video 
+                        autoPlay 
+                        ref={remoteVideoRef}
+                        className="w-full h-full object-cover"
+                    />
                     
-                    {lobby && !partnerLeft && (
-                        <div style={{
-                            background: '#fff3cd',
-                            padding: '15px',
-                            borderRadius: '10px',
-                            border: '2px solid #ffc107',
-                            marginTop: '15px'
-                        }}>
-                            <p style={{
-                                margin: 0,
-                                color: '#856404',
-                                fontSize: '16px',
-                                fontWeight: 'bold'
-                            }}>⏳ Waiting to connect you to someone...</p>
+                    {/* Stranger Info Overlay */}
+                    <div className="absolute top-4 left-4">
+                        <div className="bg-black/70 backdrop-blur-sm text-white px-4 py-2 rounded-lg">
+                            <p className="text-lg font-semibold">Stranger</p>
+                            <div className="flex items-center gap-2 mt-1">
+                                {lobby && !partnerLeft && (
+                                    <>
+                                        <div className="w-2 h-2 bg-yellow-400 rounded-full animate-pulse"></div>
+                                        <span className="text-xs text-yellow-200">Connecting...</span>
+                                    </>
+                                )}
+                                {!lobby && !partnerLeft && (
+                                    <>
+                                        <div className="w-2 h-2 bg-green-400 rounded-full"></div>
+                                        <span className="text-xs text-green-200">Connected</span>
+                                    </>
+                                )}
+                                {partnerLeft && (
+                                    <>
+                                        <div className="w-2 h-2 bg-red-400 rounded-full"></div>
+                                        <span className="text-xs text-red-200">Disconnected</span>
+                                    </>
+                                )}
+                            </div>
                         </div>
-                    )}
-                    
-                    {partnerLeft && (
-                        <div style={{
-                            background: '#f8d7da',
-                            padding: '15px',
-                            borderRadius: '10px',
-                            border: '2px solid #dc3545',
-                            marginTop: '15px',
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center'
-                        }}>
-                            <p style={{
-                                margin: 0,
-                                color: '#721c24',
-                                fontSize: '16px',
-                                fontWeight: 'bold'
-                            }}>👋 Your partner has left. Click Next to find someone new!</p>
-                            
-                            <button
-                                onClick={handleNext}
-                                style={{
-                                    padding: '10px 25px',
-                                    fontSize: '16px',
-                                    fontWeight: 'bold',
-                                    borderRadius: '8px',
-                                    border: 'none',
-                                    background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-                                    color: 'white',
-                                    cursor: 'pointer',
-                                    transition: 'transform 0.2s, box-shadow 0.2s',
-                                    boxShadow: '0 4px 15px rgba(0,0,0,0.2)'
-                                }}
-                                onMouseEnter={(e) => {
-                                    e.currentTarget.style.transform = 'translateY(-2px)';
-                                    e.currentTarget.style.boxShadow = '0 6px 20px rgba(0,0,0,0.3)';
-                                }}
-                                onMouseLeave={(e) => {
-                                    e.currentTarget.style.transform = 'translateY(0)';
-                                    e.currentTarget.style.boxShadow = '0 4px 15px rgba(0,0,0,0.2)';
-                                }}
-                            >
-                                ⏭ Next
-                            </button>
-                        </div>
-                    )}
-                    
-                    {!lobby && !partnerLeft && (
-                        <div style={{
-                            background: '#d4edda',
-                            padding: '15px',
-                            borderRadius: '10px',
-                            border: '2px solid #28a745',
-                            marginTop: '15px',
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center'
-                        }}>
-                            <p style={{
-                                margin: 0,
-                                color: '#155724',
-                                fontSize: '16px',
-                                fontWeight: 'bold'
-                            }}>✓ Connected with someone!</p>
-                            
-                            <button
-                                onClick={handleNext}
-                                style={{
-                                    padding: '10px 25px',
-                                    fontSize: '16px',
-                                    fontWeight: 'bold',
-                                    borderRadius: '8px',
-                                    border: 'none',
-                                    background: 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)',
-                                    color: 'white',
-                                    cursor: 'pointer',
-                                    transition: 'transform 0.2s, box-shadow 0.2s',
-                                    boxShadow: '0 4px 15px rgba(0,0,0,0.2)'
-                                }}
-                                onMouseEnter={(e) => {
-                                    e.currentTarget.style.transform = 'translateY(-2px)';
-                                    e.currentTarget.style.boxShadow = '0 6px 20px rgba(0,0,0,0.3)';
-                                }}
-                                onMouseLeave={(e) => {
-                                    e.currentTarget.style.transform = 'translateY(0)';
-                                    e.currentTarget.style.boxShadow = '0 4px 15px rgba(0,0,0,0.2)';
-                                }}
-                            >
-                                ⏭ Next
-                            </button>
+                    </div>
+
+                    {(lobby || partnerLeft) && (
+                        <div className="absolute inset-0 flex items-center justify-center bg-black/75">
+                            <div className="text-center">
+                                <div className="w-16 h-16 border-4 border-gray-600 border-t-white rounded-full animate-spin mx-auto mb-4"></div>
+                                <p className="text-white text-lg">
+                                    {partnerLeft ? "Partner left the chat" : "Waiting for connection..."}
+                                </p>
+                            </div>
                         </div>
                     )}
                 </div>
 
-                <div style={{
-                    display: 'grid',
-                    gridTemplateColumns: '2fr 1fr',
-                    gap: '20px',
-                    '@media (max-width: 768px)': {
-                        gridTemplateColumns: '1fr'
-                    }
-                }}>
-                    <div style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '20px'
-                    }}>
-                        <div style={{
-                            background: 'white',
-                            borderRadius: '15px',
-                            padding: '20px',
-                            boxShadow: '0 5px 20px rgba(0,0,0,0.15)'
-                        }}>
-                            <h3 style={{
-                                color: '#667eea',
-                                marginTop: 0,
-                                marginBottom: '15px'
-                            }}>You</h3>
-                            <video 
-                                autoPlay 
-                                muted
-                                ref={localVideoRef}
-                                style={{
-                                    width: '100%',
-                                    borderRadius: '10px',
-                                    background: '#000',
-                                    aspectRatio: '4/3'
-                                }}
-                            />
-                            
-                            {/* Control buttons for local video */}
-                            <div style={{
-                                display: 'flex',
-                                gap: '10px',
-                                marginTop: '15px',
-                                justifyContent: 'center'
-                            }}>
-                                <button
-                                    onClick={toggleAudio}
-                                    style={{
-                                        padding: '12px 20px',
-                                        fontSize: '16px',
-                                        fontWeight: 'bold',
-                                        borderRadius: '8px',
-                                        border: 'none',
-                                        background: isAudioMuted ? '#dc3545' : '#28a745',
-                                        color: 'white',
-                                        cursor: 'pointer',
-                                        transition: 'transform 0.2s, box-shadow 0.2s',
-                                        boxShadow: '0 4px 15px rgba(0,0,0,0.2)',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: '8px'
-                                    }}
-                                    onMouseEnter={(e) => {
-                                        e.currentTarget.style.transform = 'translateY(-2px)';
-                                        e.currentTarget.style.boxShadow = '0 6px 20px rgba(0,0,0,0.3)';
-                                    }}
-                                    onMouseLeave={(e) => {
-                                        e.currentTarget.style.transform = 'translateY(0)';
-                                        e.currentTarget.style.boxShadow = '0 4px 15px rgba(0,0,0,0.2)';
-                                    }}
-                                >
-                                    {isAudioMuted ? '🔇' : '🔊'} {isAudioMuted ? 'Unmute' : 'Mute'}
-                                </button>
-                                
-                                <button
-                                    onClick={toggleVideo}
-                                    style={{
-                                        padding: '12px 20px',
-                                        fontSize: '16px',
-                                        fontWeight: 'bold',
-                                        borderRadius: '8px',
-                                        border: 'none',
-                                        background: isVideoOff ? '#dc3545' : '#28a745',
-                                        color: 'white',
-                                        cursor: 'pointer',
-                                        transition: 'transform 0.2s, box-shadow 0.2s',
-                                        boxShadow: '0 4px 15px rgba(0,0,0,0.2)',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: '8px'
-                                    }}
-                                    onMouseEnter={(e) => {
-                                        e.currentTarget.style.transform = 'translateY(-2px)';
-                                        e.currentTarget.style.boxShadow = '0 6px 20px rgba(0,0,0,0.3)';
-                                    }}
-                                    onMouseLeave={(e) => {
-                                        e.currentTarget.style.transform = 'translateY(0)';
-                                        e.currentTarget.style.boxShadow = '0 4px 15px rgba(0,0,0,0.2)';
-                                    }}
-                                >
-                                    {isVideoOff ? '📹' : '🎥'} {isVideoOff ? 'Turn On' : 'Turn Off'}
-                                </button>
-                            </div>
-                        </div>
+                {/* Right Side - You (Desktop) / Bottom (Mobile) */}
+                <div className="flex-1 bg-black relative flex items-center justify-center">
+                    <video 
+                        autoPlay 
+                        muted
+                        ref={localVideoRef}
+                        className="w-full h-full object-cover"
+                    />
+                    <div className="absolute top-4 left-4 bg-black/70 backdrop-blur-sm text-white px-4 py-2 rounded-lg">
+                        <p className="text-lg font-semibold">You</p>
+                        <p className="text-xs text-gray-300 mt-1">{name}</p>
+                    </div>
+                </div>
+            </div>
 
-                        <div style={{
-                            background: 'white',
-                            borderRadius: '15px',
-                            padding: '20px',
-                            boxShadow: '0 5px 20px rgba(0,0,0,0.15)'
-                        }}>
-                            <h3 style={{
-                                color: '#667eea',
-                                marginTop: 0,
-                                marginBottom: '15px'
-                            }}>Stranger</h3>
-                            <video 
-                                autoPlay 
-                                ref={remoteVideoRef}
-                                style={{
-                                    width: '100%',
-                                    borderRadius: '10px',
-                                    background: '#000',
-                                    aspectRatio: '4/3'
-                                }}
-                            />
-                        </div>
+            {/* Bottom Navigation Bar - Fixed */}
+            <div className="bg-zinc-950 border-t border-zinc-800 px-4 py-4">
+                <div className="max-w-md mx-auto flex items-center justify-center gap-3">
+                    <button
+                        onClick={toggleAudio}
+                        className={`group relative flex items-center justify-center w-12 h-12 rounded-full transition-all ${
+                            isAudioMuted 
+                                ? 'bg-red-500 hover:bg-red-600' 
+                                : 'bg-zinc-800 hover:bg-zinc-700'
+                        }`}
+                        title={isAudioMuted ? "Unmute" : "Mute"}
+                    >
+                        {isAudioMuted ? (
+                            <MicOff className="w-5 h-5 text-white" />
+                        ) : (
+                            <Mic className="w-5 h-5 text-white" />
+                        )}
+                    </button>
+
+                    <button
+                        onClick={toggleVideo}
+                        className={`group relative flex items-center justify-center w-12 h-12 rounded-full transition-all ${
+                            isVideoOff 
+                                ? 'bg-red-500 hover:bg-red-600' 
+                                : 'bg-zinc-800 hover:bg-zinc-700'
+                        }`}
+                        title={isVideoOff ? "Turn on camera" : "Turn off camera"}
+                    >
+                        {isVideoOff ? (
+                            <VideoOff className="w-5 h-5 text-white" />
+                        ) : (
+                            <Video className="w-5 h-5 text-white" />
+                        )}
+                    </button>
+
+                    <button
+                        onClick={toggleChat}
+                        className="group relative flex items-center justify-center w-12 h-12 rounded-full bg-zinc-800 hover:bg-zinc-700 transition-all"
+                        title="Chat"
+                    >
+                        <MessageSquare className="w-5 h-5 text-white" />
+                        {unreadCount > 0 && (
+                            <div className="absolute -top-1 -right-1 bg-red-500 text-white text-xs w-5 h-5 rounded-full flex items-center justify-center font-semibold">
+                                {unreadCount > 9 ? '9+' : unreadCount}
+                            </div>
+                        )}
+                    </button>
+
+                    <button
+                        className="group relative flex items-center justify-center w-12 h-12 rounded-full bg-zinc-800 hover:bg-zinc-700 transition-all"
+                        title="Settings"
+                    >
+                        <Settings className="w-5 h-5 text-white" />
+                    </button>
+
+                    <button
+                        onClick={handleNext}
+                        className="group relative flex items-center justify-center w-12 h-12 rounded-full bg-zinc-800 hover:bg-zinc-700 transition-all"
+                        title="Next"
+                    >
+                        <SkipForward className="w-5 h-5 text-white" />
+                    </button>
+                </div>
+            </div>
+
+            {/* Chat Sidebar Drawer */}
+            <div className={`fixed top-0 right-0 h-full w-full md:w-96 bg-white shadow-2xl transform transition-transform duration-300 ease-in-out z-50 ${
+                isChatOpen ? 'translate-x-0' : 'translate-x-full'
+            }`}>
+                <div className="flex flex-col h-full">
+                    {/* Chat Header */}
+                    <div className="bg-zinc-950 text-white p-4 flex items-center justify-between border-b border-zinc-800">
+                        <h2 className="text-lg font-semibold">Chat</h2>
+                        <button
+                            onClick={() => setIsChatOpen(false)}
+                            className="text-zinc-400 hover:text-white hover:bg-zinc-800 p-2 rounded-full transition-colors"
+                        >
+                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
                     </div>
 
-                    {/* Chat Box */}
-                    <div style={{
-                        background: 'white',
-                        borderRadius: '15px',
-                        padding: '20px',
-                        boxShadow: '0 5px 20px rgba(0,0,0,0.15)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        height: '600px'
-                    }}>
-                        <h3 style={{
-                            color: '#667eea',
-                            marginTop: 0,
-                            marginBottom: '15px'
-                        }}>Chat</h3>
-                        
-                        {/* Messages container */}
-                        <div style={{
-                            flex: 1,
-                            overflowY: 'auto',
-                            marginBottom: '15px',
-                            padding: '10px',
-                            background: '#f8f9fa',
-                            borderRadius: '10px'
-                        }}>
-                            {messages.length === 0 ? (
-                                <p style={{
-                                    textAlign: 'center',
-                                    color: '#999',
-                                    marginTop: '20px'
-                                }}>No messages yet. Start chatting!</p>
-                            ) : (
-                                messages.map((msg, idx) => (
+                    {/* Messages */}
+                    <div className="flex-1 overflow-y-auto p-4 bg-zinc-50">
+                        {messages.length === 0 ? (
+                            <div className="flex items-center justify-center h-full">
+                                <p className="text-zinc-400 text-center text-sm">No messages yet.<br />Start chatting!</p>
+                            </div>
+                        ) : (
+                            <>
+                                {messages.map((msg, idx) => (
                                     <div
                                         key={idx}
-                                        style={{
-                                            marginBottom: '10px',
-                                            display: 'flex',
-                                            justifyContent: msg.sender === 'me' ? 'flex-end' : 'flex-start'
-                                        }}
+                                        className={`mb-3 flex ${msg.sender === 'me' ? 'justify-end' : 'justify-start'}`}
                                     >
-                                        <div style={{
-                                            maxWidth: '70%',
-                                            padding: '10px 15px',
-                                            borderRadius: '15px',
-                                            background: msg.sender === 'me' 
-                                                ? 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)'
-                                                : '#e9ecef',
-                                            color: msg.sender === 'me' ? 'white' : '#333',
-                                            wordWrap: 'break-word'
-                                        }}>
-                                            <div style={{ fontSize: '14px' }}>{msg.text}</div>
-                                            <div style={{
-                                                fontSize: '10px',
-                                                marginTop: '5px',
-                                                opacity: 0.7,
-                                                textAlign: 'right'
-                                            }}>
+                                        <div className={`max-w-[75%] rounded-2xl px-4 py-2 ${
+                                            msg.sender === 'me'
+                                                ? 'bg-zinc-900 text-white'
+                                                : 'bg-white text-zinc-900 border border-zinc-200'
+                                        }`}>
+                                            <p className="text-sm break-words">{msg.text}</p>
+                                            <p className={`text-xs mt-1 ${
+                                                msg.sender === 'me' ? 'text-zinc-400' : 'text-zinc-500'
+                                            }`}>
                                                 {new Date(msg.timestamp).toLocaleTimeString([], { 
                                                     hour: '2-digit', 
                                                     minute: '2-digit' 
                                                 })}
-                                            </div>
+                                            </p>
                                         </div>
                                     </div>
-                                ))
-                            )}
-                            <div ref={chatEndRef} />
-                        </div>
-                        
-                        {/* Input area */}
-                        <div style={{
-                            display: 'flex',
-                            gap: '10px'
-                        }}>
+                                ))}
+                                <div ref={chatEndRef} />
+                            </>
+                        )}
+                    </div>
+
+                    {/* Input Area */}
+                    <div className="p-4 bg-white border-t border-zinc-200">
+                        <div className="flex gap-2">
                             <input
                                 type="text"
                                 value={inputMessage}
@@ -663,47 +522,12 @@ export const Room = ({
                                 onKeyPress={handleKeyPress}
                                 placeholder="Type a message..."
                                 disabled={lobby || partnerLeft}
-                                style={{
-                                    flex: 1,
-                                    padding: '12px',
-                                    fontSize: '14px',
-                                    borderRadius: '8px',
-                                    border: '2px solid #e0e0e0',
-                                    outline: 'none',
-                                    transition: 'border-color 0.3s'
-                                }}
-                                onFocus={(e) => e.target.style.borderColor = '#667eea'}
-                                onBlur={(e) => e.target.style.borderColor = '#e0e0e0'}
+                                className="flex-1 px-4 py-2.5 bg-zinc-100 border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-zinc-900 focus:border-transparent disabled:bg-zinc-100 disabled:cursor-not-allowed text-sm"
                             />
                             <button
                                 onClick={sendMessage}
                                 disabled={!inputMessage.trim() || lobby || partnerLeft}
-                                style={{
-                                    padding: '12px 20px',
-                                    fontSize: '16px',
-                                    fontWeight: 'bold',
-                                    borderRadius: '8px',
-                                    border: 'none',
-                                    background: (!inputMessage.trim() || lobby || partnerLeft)
-                                        ? '#ccc'
-                                        : 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-                                    color: 'white',
-                                    cursor: (!inputMessage.trim() || lobby || partnerLeft) 
-                                        ? 'not-allowed' 
-                                        : 'pointer',
-                                    transition: 'transform 0.2s, box-shadow 0.2s',
-                                    boxShadow: '0 4px 15px rgba(0,0,0,0.2)'
-                                }}
-                                onMouseEnter={(e) => {
-                                    if (inputMessage.trim() && !lobby && !partnerLeft) {
-                                        e.currentTarget.style.transform = 'translateY(-2px)';
-                                        e.currentTarget.style.boxShadow = '0 6px 20px rgba(0,0,0,0.3)';
-                                    }
-                                }}
-                                onMouseLeave={(e) => {
-                                    e.currentTarget.style.transform = 'translateY(0)';
-                                    e.currentTarget.style.boxShadow = '0 4px 15px rgba(0,0,0,0.2)';
-                                }}
+                                className="bg-zinc-900 text-white px-6 py-2.5 rounded-lg font-medium hover:bg-zinc-800 transition-all disabled:opacity-50 disabled:cursor-not-allowed text-sm"
                             >
                                 Send
                             </button>
@@ -711,6 +535,14 @@ export const Room = ({
                     </div>
                 </div>
             </div>
+
+            {/* Overlay when chat is open on mobile */}
+            {isChatOpen && (
+                <div 
+                    className="fixed inset-0 bg-black/50 z-40 md:hidden"
+                    onClick={() => setIsChatOpen(false)}
+                />
+            )}
         </div>
     )
 }

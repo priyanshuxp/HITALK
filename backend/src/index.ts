@@ -1,4 +1,7 @@
 // src/index.ts 
+import dotenv from "dotenv";
+dotenv.config();
+
 import { Socket } from "socket.io";
 import http from "http";
 
@@ -9,11 +12,20 @@ import { UserManager } from "./managers/UserManger";
 const app = express();
 const server = http.createServer(app);
 
+// const io = new Server(server, {
+//   cors: {
+//     origin: "*"
+//   }
+// });
 const io = new Server(server, {
   cors: {
-    origin: "*"
+    origin: [
+      "https://hitalk.vercel.app"
+    ],
+    methods: ["GET", "POST"]
   }
 });
+
 
 const userManager = new UserManager();
 
@@ -26,6 +38,9 @@ io.on('connection', (socket: Socket) => {
   })
 });
 
-server.listen(3000, () => {
-    console.log('listening on *:3000');
-});
+const PORT = Number(process.env.PORT) || 3000;
+server.listen(PORT);
+
+// server.listen(3000, () => {
+//     console.log('listening on *:3000');
+// });
