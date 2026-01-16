@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Socket, io } from "socket.io-client";
 import { Mic, MicOff, Video, VideoOff, MessageSquare, Settings, SkipForward } from "lucide-react";
 
-const URL = "http://localhost:3000";
-// const URL = import.meta.env.VITE_SOCKET_URL;
+// const URL = "http://localhost:3000";
+const URL = import.meta.env.VITE_SOCKET_URL;
 
 export const Room = ({
     name,
