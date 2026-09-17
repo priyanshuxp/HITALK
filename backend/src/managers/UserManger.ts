@@ -33,6 +33,13 @@ export class UserManager {
         this.initHandlers(socket);
     }
 
+    updateUserName(socketId: string, name: string) {
+        const user = this.users.find(x => x.socket.id === socketId);
+        if (user) {
+            user.name = name;
+        }
+    }
+
     broadcastOnlineCount() {
         const count = this.users.length;
         for (const user of this.users) {

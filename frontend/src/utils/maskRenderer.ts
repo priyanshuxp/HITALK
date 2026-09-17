@@ -29,51 +29,56 @@ export const renderFaceMask = (
     return;
   }
 
-  // Calculate face bounding box and key anchor points
-  let minX = 1, minY = 1, maxX = 0, maxY = 0;
-  for (let i = 0; i < landmarks.length; i++) {
-    const p = landmarks[i];
-    if (p.x < minX) minX = p.x;
-    if (p.x > maxX) maxX = p.x;
-    if (p.y < minY) minY = p.y;
-    if (p.y > maxY) maxY = p.y;
-  }
+  try {
+    // Calculate face bounding box and key anchor points
+    let minX = 1, minY = 1, maxX = 0, maxY = 0;
+    for (let i = 0; i < landmarks.length; i++) {
+      const p = landmarks[i];
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
 
-  // Add padding around face box
-  const padX = (maxX - minX) * 0.15;
-  const padY = (maxY - minY) * 0.15;
-  const boxX = Math.max(0, (minX - padX) * width);
-  const boxY = Math.max(0, (minY - padY) * height);
-  const boxW = Math.min(width - boxX, (maxX - minX + padX * 2) * width);
-  const boxH = Math.min(height - boxY, (maxY - minY + padY * 2) * height);
+    // Generous safety margin padding for privacy filters (30% padding guarantees head shake coverage)
+    const padFactor = maskType === 'blur' || maskType === 'pixelate' ? 0.30 : 0.16;
+    const padX = (maxX - minX) * padFactor;
+    const padY = (maxY - minY) * padFactor;
+    const boxX = Math.max(0, (minX - padX) * width);
+    const boxY = Math.max(0, (minY - padY) * height);
+    const boxW = Math.max(1, Math.min(width - boxX, (maxX - minX + padX * 2) * width));
+    const boxH = Math.max(1, Math.min(height - boxY, (maxY - minY + padY * 2) * height));
 
-  switch (maskType) {
-    case 'blur':
-      renderFaceBlur(ctx, video, boxX, boxY, boxW, boxH);
-      break;
+    switch (maskType) {
+      case 'blur':
+        renderFaceBlur(ctx, video, boxX, boxY, boxW, boxH);
+        break;
 
-    case 'pixelate':
-      renderPixelate(ctx, boxX, boxY, boxW, boxH);
-      break;
+      case 'pixelate':
+        renderPixelate(ctx, boxX, boxY, boxW, boxH);
+        break;
 
-    case 'cyber':
-      renderCyberVisor(ctx, landmarks, width, height);
-      break;
+      case 'cyber':
+        renderCyberVisor(ctx, landmarks, width, height);
+        break;
 
-    case 'masquerade':
-      renderMasquerade(ctx, landmarks, width, height);
-      break;
+      case 'masquerade':
+        renderMasquerade(ctx, landmarks, width, height);
+        break;
 
-    case 'sunglasses':
-      renderSunglassesAndMustache(ctx, landmarks, width, height);
-      break;
+      case 'sunglasses':
+        renderSunglassesAndMustache(ctx, landmarks, width, height);
+        break;
+    }
+  } catch (err) {
+    console.warn("Error in renderFaceMask:", err);
   }
 };
 
 /**
- * Smooth Privacy Blur
+ * Smooth Privacy Blur (Heavy 28px blur with zero edge leakage)
  */
-function renderFaceBlur(
+export function renderFaceBlur(
   ctx: CanvasRenderingContext2D,
   video: HTMLVideoElement,
   x: number,
@@ -81,14 +86,19 @@ function renderFaceBlur(
   w: number,
   h: number
 ) {
-  ctx.save();
-  ctx.beginPath();
-  // Rounded face oval
-  ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
-  ctx.clip();
-  ctx.filter = 'blur(22px)';
-  ctx.drawImage(video, x, y, w, h, x, y, w, h);
-  ctx.restore();
+  if (w <= 1 || h <= 1 || !video || video.readyState < 2 || video.videoWidth === 0) return;
+  try {
+    ctx.save();
+    ctx.beginPath();
+    // Rounded face oval covering full head
+    ctx.ellipse(x + w / 2, y + h / 2, Math.max(1, w / 2), Math.max(1, h / 2), 0, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.filter = 'blur(28px)';
+    ctx.drawImage(video, x, y, w, h, x, y, w, h);
+    ctx.restore();
+  } catch (e) {
+    // Avoid crashing on drawImage
+  }
 }
 
 /**

@@ -1,16 +1,16 @@
-// frontend/src/App.tsx 
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { Landing } from './components/Landing';
-// import { Room } from './components/Room';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 function App() {
-
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<Landing />} />
-      </Routes>
-    </BrowserRouter>
+    <ErrorBoundary>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/" element={<Landing />} />
+        </Routes>
+      </BrowserRouter>
+    </ErrorBoundary>
   )
 }
 

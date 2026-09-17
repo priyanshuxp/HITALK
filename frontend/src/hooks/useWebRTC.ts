@@ -38,6 +38,7 @@ export const useWebRTC = ({
   const [currentRoomId, setCurrentRoomId] = useState<string | null>(null);
   const [onlineUsers, setOnlineUsers] = useState<number>(1);
   const [partnerTyping, setPartnerTyping] = useState(false);
+  const [partnerName, setPartnerName] = useState<string | null>(null);
 
   const socketRef = useRef<Socket | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
@@ -80,6 +81,7 @@ export const useWebRTC = ({
     activeRoomIdRef.current = null;
     setCurrentRoomId(null);
     setPartnerTyping(false);
+    setPartnerName(null);
 
     if (remoteVideoRef.current) {
       remoteVideoRef.current.srcObject = null;
@@ -103,10 +105,21 @@ export const useWebRTC = ({
   // Bind DataChannel events for instant P2P messaging & typing
   const setupDataChannelEvents = (dc: RTCDataChannel) => {
     dataChannelRef.current = dc;
+    dc.onopen = () => {
+      try {
+        if (name && name.trim()) {
+          dc.send(JSON.stringify({ type: "identity", name: name.trim() }));
+        }
+      } catch (e) {
+        // ignore
+      }
+    };
     dc.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
-        if (data.type === "chat") {
+        if (data.type === "identity" && typeof data.name === "string" && data.name.trim()) {
+          setPartnerName(data.name.trim());
+        } else if (data.type === "chat") {
           onMessageReceived?.(data.message, data.timestamp || Date.now());
         } else if (data.type === "typing") {
           setPartnerTyping(Boolean(data.isTyping));
@@ -283,6 +296,8 @@ export const useWebRTC = ({
   useEffect(() => {
     const socket = io(SOCKET_URL, {
       transports: ["websocket", "polling"],
+      query: { name: name || "Stranger" },
+      auth: { name: name || "Stranger" },
       reconnectionAttempts: 5,
       reconnectionDelay: 1000
     });
@@ -290,6 +305,9 @@ export const useWebRTC = ({
 
     socket.on("connect", () => {
       console.log("Connected to signaling server with ID:", socket.id);
+      if (name && name.trim()) {
+        socket.emit("set-name", { name: name.trim() });
+      }
     });
 
     socket.on("online-count", ({ count }: { count: number }) => {
@@ -302,13 +320,17 @@ export const useWebRTC = ({
       console.log("In lobby waiting for match...");
       setLobby(true);
       setPartnerLeft(false);
+      setPartnerName(null);
     });
 
     // Match Found / Offer Initiation
-    socket.on("send-offer", async ({ roomId, initiator }: { roomId: string; initiator?: boolean }) => {
-      console.log("Room assigned:", roomId, "Initiator:", initiator);
+    socket.on("send-offer", async ({ roomId, initiator, partnerName: remoteName }: { roomId: string; initiator?: boolean; partnerName?: string }) => {
+      console.log("Room assigned:", roomId, "Initiator:", initiator, "Partner:", remoteName);
       setLobby(false);
       setPartnerLeft(false);
+      if (remoteName && typeof remoteName === "string") {
+        setPartnerName(remoteName);
+      }
 
       const pc = createPeerConnection(roomId, socket);
 
@@ -442,6 +464,7 @@ export const useWebRTC = ({
     currentRoomId,
     onlineUsers,
     partnerTyping,
+    partnerName,
     remoteVideoRef,
     handleNext,
     handleNudityDetected,

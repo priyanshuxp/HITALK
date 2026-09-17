@@ -31,8 +31,18 @@ app.get("/health", (req: Request, res: Response) => {
 const userManager = new UserManager();
 
 io.on('connection', (socket: Socket) => {
-  console.log('a user connected:', socket.id);
-  userManager.addUser("randomName", socket);
+  const queryName = typeof socket.handshake.query?.name === "string" ? socket.handshake.query.name.trim() : "";
+  const authName = typeof socket.handshake.auth?.name === "string" ? socket.handshake.auth.name.trim() : "";
+  const initialName = authName || queryName || "Stranger";
+
+  console.log(`a user connected: ${socket.id} (name: ${initialName})`);
+  userManager.addUser(initialName, socket);
+
+  socket.on("set-name", ({ name }: { name: string }) => {
+    if (typeof name === "string" && name.trim()) {
+      userManager.updateUserName(socket.id, name.trim());
+    }
+  });
 
   socket.on("disconnect", () => {
     console.log("user disconnected:", socket.id);

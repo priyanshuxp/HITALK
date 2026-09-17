@@ -26,13 +26,15 @@ export class RoomManager {
         // User 1 is the WebRTC initiator (creates offer)
         user1.socket.emit("send-offer", {
             roomId,
-            initiator: true
+            initiator: true,
+            partnerName: user2.name
         });
 
         // User 2 is the WebRTC receiver (waits for offer, creates answer)
         user2.socket.emit("send-offer", {
             roomId,
-            initiator: false
+            initiator: false,
+            partnerName: user1.name
         });
         
         return roomId;

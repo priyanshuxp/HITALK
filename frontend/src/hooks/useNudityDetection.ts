@@ -12,8 +12,8 @@ import * as tf from '@tensorflow/tfjs';
  *   If any single frame is safe, the counter resets back to 0.
  */
 const EXPLICIT_CONFIDENCE_THRESHOLD = 0.90;
-const REQUIRED_CONSECUTIVE_FRAMES = 3;
-const SCAN_INTERVAL_MS = 3000; // Scan once every 3 seconds
+const REQUIRED_CONSECUTIVE_FRAMES = 4;
+const SCAN_INTERVAL_MS = 800; // Scan at ~1.25 FPS (within requested 1-3 FPS range)
 
 interface UseNudityDetectionProps {
   videoTrack: MediaStreamTrack | null;
@@ -35,6 +35,7 @@ export const useNudityDetection = ({
   const intervalRef = useRef<number | null>(null);
   const consecutiveViolationsRef = useRef(0);
   const hasDetectedRef = useRef(false);
+  const isAnalyzingRef = useRef(false);
 
   // Initialize TensorFlow WebGL mode
   useEffect(() => {
@@ -107,13 +108,14 @@ export const useNudityDetection = ({
     video.play().catch(() => {});
 
     const analyzeFrame = async () => {
-      if (!video || video.readyState < 2 || hasDetectedRef.current) {
+      if (isAnalyzingRef.current || !video || video.readyState < 2 || hasDetectedRef.current) {
         return;
       }
 
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       if (!ctx) return;
 
+      isAnalyzingRef.current = true;
       try {
         ctx.drawImage(video, 0, 0, 224, 224);
         const predictions = await model.classify(canvas);
@@ -149,6 +151,8 @@ export const useNudityDetection = ({
         }
       } catch (error) {
         // Suppress benign processing frame errors
+      } finally {
+        isAnalyzingRef.current = false;
       }
     };
 

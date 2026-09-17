@@ -4,13 +4,16 @@ import { useWebRTC } from "../hooks/useWebRTC";
 import { useChat } from "../hooks/useChat";
 import { useMediaControls } from "../hooks/useMediaControls";
 import { useNudityDetection } from "../hooks/useNudityDetection";
+import { useIsMobile } from "../hooks/useIsMobile";
 import { VideoDisplay } from "./VideoCall/VideoDisplay";
 import { VideoControls } from "./VideoCall/VideoControls";
 import { ChatDrawer } from "./Chat/ChatDrawer";
 import { BlurFilters } from "./Filters/BlurFilters";
-import { FilterSettings } from "./Filters/FilterSettings";
+import { DesktopLayoutMode, PhoneLayoutMode } from "../types/layout";
+import { LayoutModal } from "./VideoCall/LayoutModal";
+import { InlineChatPanel } from "./Chat/InlineChatPanel";
 import { MaskType } from "../utils/maskRenderer";
-import { Shield, AlertTriangle } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 
 export const Room = ({
   name,
@@ -21,10 +24,38 @@ export const Room = ({
   localAudioTrack: MediaStreamTrack | null;
   localVideoTrack: MediaStreamTrack | null;
 }) => {
+  // Mobile Viewport Detection
+  const isMobile = useIsMobile();
+
+  // Desktop Layout State (Persisted in LocalStorage)
+  const [desktopLayout, setDesktopLayout] = useState<DesktopLayoutMode>(() => {
+    const saved = localStorage.getItem('hitalk_desktop_layout');
+    if (saved === 'desktop-pip' || saved === 'desktop-side' || saved === 'desktop-theater' || saved === 'desktop-split') {
+      return saved;
+    }
+    return 'desktop-pip';
+  });
+
+  // Phone Layout State (Persisted in LocalStorage)
+  const [phoneLayout, setPhoneLayout] = useState<PhoneLayoutMode>(() => {
+    const saved = localStorage.getItem('hitalk_phone_layout');
+    if (saved === 'phone-pip' || saved === 'phone-vertical' || saved === 'phone-theater') {
+      return saved;
+    }
+    return 'phone-pip';
+  });
+
+  const [showLayoutModal, setShowLayoutModal] = useState(false);
+
+  // Active layout depending on device screen
+  const activeLayout = isMobile ? phoneLayout : desktopLayout;
+  const isChatDocked = isMobile
+    ? phoneLayout === 'phone-theater'
+    : (desktopLayout === 'desktop-theater' || desktopLayout === 'desktop-split');
+
   // Face Mask & Filter State
   const [activeMask, setActiveMask] = useState<MaskType>('none');
   const [maskedDisplayStream, setMaskedDisplayStream] = useState<MediaStream | null>(null);
-  const [showSettings, setShowSettings] = useState(false);
   const [nudityDetected, setNudityDetected] = useState(false);
   const [showNudityWarning, setShowNudityWarning] = useState(false);
 
@@ -48,6 +79,7 @@ export const Room = ({
     currentRoomId,
     onlineUsers,
     partnerTyping,
+    partnerName,
     remoteVideoRef,
     handleNext,
     handleNudityDetected,
@@ -76,7 +108,7 @@ export const Room = ({
   } = useMediaControls({ localAudioTrack, localVideoTrack });
 
   // Intelligent Content Protection Shield
-  const { isLoading: nsfwLoading, isProtected } = useNudityDetection({
+  useNudityDetection({
     videoTrack: localVideoTrack,
     onNudityDetected: () => {
       console.warn("🚫 Safety violation detected - disconnecting");
@@ -115,7 +147,6 @@ export const Room = ({
   // Keyboard Shortcuts (Esc to skip, M to mute, V for camera, C for chat)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger shortcuts if user is typing in chat input
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement
@@ -132,7 +163,7 @@ export const Room = ({
       } else if (e.key.toLowerCase() === "v") {
         e.preventDefault();
         toggleVideo();
-      } else if (e.key.toLowerCase() === "c") {
+      } else if (e.key.toLowerCase() === "c" && !isChatDocked) {
         e.preventDefault();
         toggleChat();
       }
@@ -140,14 +171,15 @@ export const Room = ({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleNextPartner, toggleAudio, toggleVideo, toggleChat]);
+  }, [handleNextPartner, toggleAudio, toggleVideo, toggleChat, isChatDocked]);
 
   // Welcome system notification upon connection
   useEffect(() => {
     if (isConnected) {
-      addMessage("Connected with a stranger! Say hello 👋", "system");
+      const displayPartner = partnerName || "a stranger";
+      addMessage(`Connected with ${displayPartner}! Say hello 👋`, "system");
     }
-  }, [isConnected, currentRoomId]);
+  }, [isConnected, currentRoomId, partnerName]);
 
   // Send message
   const handleSendMessage = () => {
@@ -180,20 +212,6 @@ export const Room = ({
         />
       )}
 
-      {/* Content Safety Shield Status Badge */}
-      <div className="absolute top-4 right-4 z-20 hidden sm:flex items-center gap-2">
-        <div
-          className={`backdrop-blur-md text-white px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 border shadow-lg ${
-            isProtected
-              ? 'bg-emerald-950/80 border-emerald-500/40 text-emerald-300'
-              : 'bg-zinc-900/80 border-zinc-700 text-zinc-400'
-          }`}
-        >
-          <Shield className="w-3.5 h-3.5 text-emerald-400" />
-          <span>{nsfwLoading ? "Shield Initializing..." : isProtected ? "AI Safe Shield Active" : "Shield Offline"}</span>
-        </div>
-      </div>
-
       {/* Safety Violation Warning Modal */}
       {showNudityWarning && (
         <div className="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center p-4">
@@ -212,54 +230,161 @@ export const Room = ({
         </div>
       )}
 
-      {/* Video Display Stage */}
-      <VideoDisplay
-        name={name}
-        localVideoTrack={localVideoTrack}
-        displayStream={maskedDisplayStream}
-        remoteVideoRef={remoteVideoRef}
-        lobby={lobby}
-        partnerLeft={partnerLeft}
-        nudityDetected={nudityDetected}
-        onlineUsers={onlineUsers}
-        partnerTyping={partnerTyping}
-        activeMask={activeMask}
-        onSelectMask={handleSelectMask}
-        onNext={handleNextPartner}
-      />
+      {/* Main Content Stage: Adapts cleanly for Phone vs Desktop */}
+      <div className="flex-1 flex overflow-hidden min-h-0">
+        {isMobile ? (
+          // Mobile Phone Layout Structure
+          phoneLayout === 'phone-theater' ? (
+            // Mobile 70% Video / 30% Chat
+            <div className="flex flex-col h-full w-full overflow-hidden">
+              <div className="h-[70%] w-full flex flex-col min-h-0">
+                <VideoDisplay
+                  name={name}
+                  partnerName={partnerName}
+                  localVideoTrack={localVideoTrack}
+                  displayStream={maskedDisplayStream}
+                  remoteVideoRef={remoteVideoRef}
+                  lobby={lobby}
+                  partnerLeft={partnerLeft}
+                  nudityDetected={nudityDetected}
+                  layoutMode={phoneLayout}
+                  onlineUsers={onlineUsers}
+                  partnerTyping={partnerTyping}
+                  activeMask={activeMask}
+                  onSelectMask={handleSelectMask}
+                  onNext={handleNextPartner}
+                />
+              </div>
+              <div className="h-[30%] w-full border-t border-zinc-800 bg-zinc-950 flex flex-col min-h-0 shadow-lg">
+                <InlineChatPanel
+                  messages={messages}
+                  inputMessage={inputMessage}
+                  lobby={lobby}
+                  partnerLeft={partnerLeft}
+                  partnerTyping={partnerTyping}
+                  partnerName={partnerName}
+                  onInputChange={(val) => handleInputChange(val, (typing) => sendTyping(typing))}
+                  onSend={handleSendMessage}
+                />
+              </div>
+            </div>
+          ) : (
+            // Mobile Full-screen + PiP OR Mobile Vertical 50/50
+            <div className="h-full w-full flex flex-col min-h-0">
+              <VideoDisplay
+                name={name}
+                partnerName={partnerName}
+                localVideoTrack={localVideoTrack}
+                displayStream={maskedDisplayStream}
+                remoteVideoRef={remoteVideoRef}
+                lobby={lobby}
+                partnerLeft={partnerLeft}
+                nudityDetected={nudityDetected}
+                layoutMode={phoneLayout}
+                onlineUsers={onlineUsers}
+                partnerTyping={partnerTyping}
+                activeMask={activeMask}
+                onSelectMask={handleSelectMask}
+                onNext={handleNextPartner}
+              />
+            </div>
+          )
+        ) : (
+          // Desktop / Laptop Layout Structure
+          <div className="flex flex-row h-full w-full overflow-hidden">
+            <div
+              className={`h-full transition-all duration-300 flex flex-col ${
+                desktopLayout === 'desktop-theater'
+                  ? 'w-[70%]'
+                  : desktopLayout === 'desktop-split'
+                  ? 'w-[80%]'
+                  : 'w-full'
+              }`}
+            >
+              <VideoDisplay
+                name={name}
+                partnerName={partnerName}
+                localVideoTrack={localVideoTrack}
+                displayStream={maskedDisplayStream}
+                remoteVideoRef={remoteVideoRef}
+                lobby={lobby}
+                partnerLeft={partnerLeft}
+                nudityDetected={nudityDetected}
+                layoutMode={desktopLayout}
+                onlineUsers={onlineUsers}
+                partnerTyping={partnerTyping}
+                activeMask={activeMask}
+                onSelectMask={handleSelectMask}
+                onNext={handleNextPartner}
+              />
+            </div>
 
-      {/* Video Call Controls */}
+            {/* Desktop Docked Live Chat (70/30 or 40/40/20) */}
+            {(desktopLayout === 'desktop-theater' || desktopLayout === 'desktop-split') && (
+              <div
+                className={`h-full border-l border-zinc-800 bg-zinc-950 flex flex-col transition-all duration-300 shrink-0 ${
+                  desktopLayout === 'desktop-theater' ? 'w-[30%]' : 'w-[20%]'
+                }`}
+              >
+                <InlineChatPanel
+                  messages={messages}
+                  inputMessage={inputMessage}
+                  lobby={lobby}
+                  partnerLeft={partnerLeft}
+                  partnerTyping={partnerTyping}
+                  partnerName={partnerName}
+                  onInputChange={(val) => handleInputChange(val, (typing) => sendTyping(typing))}
+                  onSend={handleSendMessage}
+                />
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Video Call Controls (Next button on right for lightning-fast thumb switching) */}
       <VideoControls
         isAudioMuted={isAudioMuted}
         isVideoOff={isVideoOff}
         unreadCount={unreadCount}
-        activeMask={activeMask}
+        isChatDisabled={isChatDocked}
         onToggleAudio={toggleAudio}
         onToggleVideo={toggleVideo}
         onToggleChat={toggleChat}
         onNext={handleNextPartner}
-        onOpenSettings={() => setShowSettings(true)}
+        onOpenLayout={() => setShowLayoutModal(true)}
       />
 
-      {/* Chat Drawer */}
-      <ChatDrawer
-        isOpen={isChatOpen}
-        messages={messages}
-        inputMessage={inputMessage}
-        lobby={lobby}
-        partnerLeft={partnerLeft}
-        partnerTyping={partnerTyping}
-        onClose={() => toggleChat()}
-        onInputChange={(val) => handleInputChange(val, (typing) => sendTyping(typing))}
-        onSend={handleSendMessage}
-      />
+      {/* Chat Drawer (for floating layouts or when chat is not docked) */}
+      {!isChatDocked && (
+        <ChatDrawer
+          isOpen={isChatOpen}
+          messages={messages}
+          inputMessage={inputMessage}
+          lobby={lobby}
+          partnerLeft={partnerLeft}
+          partnerTyping={partnerTyping}
+          onClose={() => toggleChat()}
+          onInputChange={(val) => handleInputChange(val, (typing) => sendTyping(typing))}
+          onSend={handleSendMessage}
+        />
+      )}
 
-      {/* Full Face Masks & Privacy Filter Modal */}
-      {showSettings && (
-        <FilterSettings
-          activeMask={activeMask}
-          onSelectMask={handleSelectMask}
-          onClose={() => setShowSettings(false)}
+      {/* Layout Selection Modal (Separated for Phone vs Desktop) */}
+      {showLayoutModal && (
+        <LayoutModal
+          isMobile={isMobile}
+          currentDesktopLayout={desktopLayout}
+          currentPhoneLayout={phoneLayout}
+          onSelectDesktopLayout={(mode) => {
+            setDesktopLayout(mode);
+            localStorage.setItem('hitalk_desktop_layout', mode);
+          }}
+          onSelectPhoneLayout={(mode) => {
+            setPhoneLayout(mode);
+            localStorage.setItem('hitalk_phone_layout', mode);
+          }}
+          onClose={() => setShowLayoutModal(false)}
         />
       )}
     </div>
