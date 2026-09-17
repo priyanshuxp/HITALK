@@ -23,13 +23,17 @@ export class RoomManager {
         })
         console.log("Room created. Total rooms:", this.rooms.size);
 
+        // User 1 is the WebRTC initiator (creates offer)
         user1.socket.emit("send-offer", {
-            roomId
-        })
+            roomId,
+            initiator: true
+        });
 
+        // User 2 is the WebRTC receiver (waits for offer, creates answer)
         user2.socket.emit("send-offer", {
-            roomId
-        })
+            roomId,
+            initiator: false
+        });
         
         return roomId;
     }
@@ -39,51 +43,57 @@ export class RoomManager {
         if (!room) {
             return;
         }
-        const receivingUser = room.user1.socket.id === senderSocketid ? room.user2: room.user1;
+        const receivingUser = room.user1.socket.id === senderSocketid ? room.user2 : room.user1;
         receivingUser?.socket.emit("offer", {
             sdp,
             roomId
-        })
+        });
     }
     
     onAnswer(roomId: string, sdp: string, senderSocketid: string) {
-        console.log("onAnswer called - RoomId:", roomId, "Sender:", senderSocketid);
         const room = this.rooms.get(roomId);
         if (!room) {
-            console.log("Room not found in onAnswer");
             return;
         }
-        const receivingUser = room.user1.socket.id === senderSocketid ? room.user2: room.user1;
-
+        const receivingUser = room.user1.socket.id === senderSocketid ? room.user2 : room.user1;
         receivingUser?.socket.emit("answer", {
             sdp,
             roomId
         });
-        console.log("Answer sent to:", receivingUser.socket.id);
     }
 
-    onIceCandidates(roomId: string, senderSocketid: string, candidate: any, type: "sender" | "receiver") {
+    onIceCandidates(roomId: string, senderSocketid: string, candidate: any, type?: "sender" | "receiver") {
         const room = this.rooms.get(roomId);
         if (!room) {
             return;
         }
-        const receivingUser = room.user1.socket.id === senderSocketid ? room.user2: room.user1;
-        receivingUser.socket.emit("add-ice-candidate", ({candidate, type}));
+        const receivingUser = room.user1.socket.id === senderSocketid ? room.user2 : room.user1;
+        receivingUser?.socket.emit("add-ice-candidate", {
+            candidate,
+            type
+        });
     }
 
     onMessage(roomId: string, message: string, senderSocketid: string) {
-        console.log("onMessage called - RoomId:", roomId, "Message:", message, "Sender:", senderSocketid);
         const room = this.rooms.get(roomId);
         if (!room) {
-            console.log("Room not found for roomId:", roomId);
-            console.log("Available rooms:", Array.from(this.rooms.keys()));
             return;
         }
-        const receivingUser = room.user1.socket.id === senderSocketid ? room.user2: room.user1;
-        console.log("Sending message to user:", receivingUser.socket.id);
-        receivingUser.socket.emit("receive-message", {
+        const receivingUser = room.user1.socket.id === senderSocketid ? room.user2 : room.user1;
+        receivingUser?.socket.emit("receive-message", {
             message,
             timestamp: Date.now()
+        });
+    }
+
+    onTyping(roomId: string, isTyping: boolean, senderSocketid: string) {
+        const room = this.rooms.get(roomId);
+        if (!room) {
+            return;
+        }
+        const receivingUser = room.user1.socket.id === senderSocketid ? room.user2 : room.user1;
+        receivingUser?.socket.emit("partner-typing", {
+            isTyping
         });
     }
 

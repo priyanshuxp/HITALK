@@ -11,7 +11,7 @@ export class UserManager {
     private users: User[];
     private queue: string[];
     private roomManager: RoomManager;
-    private recentPairs: Map<string, Set<string>>; // Track recent pairs to avoid immediate reconnection
+    private recentPairs: Map<string, Set<string>>;
     
     constructor() {
         this.users = [];
@@ -23,36 +23,45 @@ export class UserManager {
     addUser(name: string, socket: Socket) {
         this.users.push({
             name, socket
-        })
-        this.queue.push(socket.id);
+        });
+        if (!this.queue.includes(socket.id)) {
+            this.queue.push(socket.id);
+        }
         socket.emit("lobby");
-        this.clearQueue()
+        this.broadcastOnlineCount();
+        this.clearQueue();
         this.initHandlers(socket);
     }
 
+    broadcastOnlineCount() {
+        const count = this.users.length;
+        for (const user of this.users) {
+            user.socket.emit("online-count", { count });
+        }
+    }
+
+    getOnlineCount(): number {
+        return this.users.length;
+    }
+
     removeUser(socketId: string) {
-        const user = this.users.find(x => x.socket.id === socketId);
-        
-        // Check if user was in a room
         const roomId = this.roomManager.getRoomBySocketId(socketId);
         if (roomId) {
             const otherUser = this.roomManager.getOtherUserInRoom(roomId, socketId);
             if (otherUser) {
-                // When browser closes, notify but DON'T add to queue
                 otherUser.socket.emit("user-disconnected");
             }
             this.roomManager.closeRoom(roomId);
         }
         
-        // Clean up recent pairs tracking
         this.recentPairs.delete(socketId);
         this.recentPairs.forEach((set) => set.delete(socketId));
         
         this.users = this.users.filter(x => x.socket.id !== socketId);
         this.queue = this.queue.filter(x => x !== socketId);
+        this.broadcastOnlineCount();
     }
 
-    // Randomize array using Fisher-Yates shuffle
     shuffleArray<T>(array: T[]): T[] {
         const shuffled = [...array];
         for (let i = shuffled.length - 1; i > 0; i--) {
@@ -62,7 +71,6 @@ export class UserManager {
         return shuffled;
     }
 
-    // Find a valid pair that haven't been recently connected
     findValidPair(queueCopy: string[]): [string, string] | null {
         const shuffled = this.shuffleArray(queueCopy);
         
@@ -71,7 +79,6 @@ export class UserManager {
                 const id1 = shuffled[i];
                 const id2 = shuffled[j];
                 
-                // Check if these two were recently paired
                 const recentPairs1 = this.recentPairs.get(id1);
                 const recentPairs2 = this.recentPairs.get(id2);
                 
@@ -85,8 +92,6 @@ export class UserManager {
             }
         }
         
-        // If no valid pair found (all were recently paired), 
-        // clear recent pairs and return random pair
         if (shuffled.length >= 2) {
             this.recentPairs.clear();
             return [shuffled[0], shuffled[1]];
@@ -103,7 +108,6 @@ export class UserManager {
             return;
         }
 
-        // Find a valid pair that weren't recently connected
         const pair = this.findValidPair(this.queue);
         
         if (!pair) {
@@ -113,7 +117,6 @@ export class UserManager {
         const [id1, id2] = pair;
         console.log("Pairing:", id1, "with", id2);
         
-        // Remove from queue
         this.queue = this.queue.filter(x => x !== id1 && x !== id2);
         
         const user1 = this.users.find(x => x.socket.id === id1);
@@ -123,7 +126,6 @@ export class UserManager {
             return;
         }
         
-        // Track this pair to avoid immediate reconnection
         if (!this.recentPairs.has(id1)) {
             this.recentPairs.set(id1, new Set());
         }
@@ -137,12 +139,10 @@ export class UserManager {
         console.log("creating room");
         const room = this.roomManager.createRoom(user1, user2);
         
-        // Continue matching if there are more users in queue
         this.clearQueue();
     }
 
     handleNext(socketId: string) {
-        // Find the room the user is in
         const roomId = this.roomManager.getRoomBySocketId(socketId);
         
         if (roomId) {
@@ -150,33 +150,51 @@ export class UserManager {
             const currentUser = this.users.find(x => x.socket.id === socketId);
             
             if (otherUser) {
-                // Notify the other user but DON'T add them to queue
-                // They must click Next themselves
                 otherUser.socket.emit("user-left");
             }
             
-            // Close the current room
             this.roomManager.closeRoom(roomId);
             
-            // Add current user to queue and try to match immediately
             if (currentUser) {
                 currentUser.socket.emit("lobby");
                 this.queue.push(socketId);
-                
-                // Try to match this user immediately with someone waiting
                 this.clearQueue();
             }
         } else {
-            // User is not in a room (maybe they were abandoned and now clicking Next)
-            // Just add them to queue
             const currentUser = this.users.find(x => x.socket.id === socketId);
             if (currentUser && !this.queue.includes(socketId)) {
                 currentUser.socket.emit("lobby");
                 this.queue.push(socketId);
-                
-                // Try to match immediately
                 this.clearQueue();
             }
+        }
+    }
+
+    // Handle nudity detection
+    handleNudityDetected(socketId: string) {
+        console.log("⚠️ Nudity detected by user:", socketId);
+        
+        const roomId = this.roomManager.getRoomBySocketId(socketId);
+        
+        if (roomId) {
+            const otherUser = this.roomManager.getOtherUserInRoom(roomId, socketId);
+            const currentUser = this.users.find(x => x.socket.id === socketId);
+            
+            if (otherUser) {
+                // Notify partner that the other person was disconnected due to nudity
+                console.log("Notifying partner:", otherUser.socket.id);
+                otherUser.socket.emit("partner-nudity-detected");
+                
+                // Also emit user-left so partner's UI updates
+                otherUser.socket.emit("user-left");
+            }
+            
+            // Close the room
+            this.roomManager.closeRoom(roomId);
+            
+            // Do NOT add the offender back to queue
+            // They need to refresh or wait before reconnecting
+            console.log("User", socketId, "disconnected due to inappropriate content");
         }
     }
 
@@ -194,16 +212,20 @@ export class UserManager {
         });
 
         socket.on("send-message", ({message, roomId}: {message: string, roomId: string}) => {
-            console.log("=== SEND MESSAGE EVENT ===");
-            console.log("  - Message:", message);
-            console.log("  - RoomId:", roomId, "Type:", typeof roomId);
-            console.log("  - SocketId:", socket.id);
-            console.log("  - Available rooms:", Array.from(this.roomManager.rooms.keys()));
             this.roomManager.onMessage(roomId, message, socket.id);
+        });
+
+        socket.on("typing", ({isTyping, roomId}: {isTyping: boolean, roomId: string}) => {
+            this.roomManager.onTyping(roomId, isTyping, socket.id);
         });
 
         socket.on("next", () => {
             this.handleNext(socket.id);
+        });
+
+        // Nudity detection handler
+        socket.on("nudity-detected", () => {
+            this.handleNudityDetected(socket.id);
         });
     }
 }

@@ -29,20 +29,29 @@ const io = new Server(server, {
 // });
 
 
+app.use(express.json());
+
+app.get("/health", (req, res) => {
+  res.json({
+    status: "ok",
+    online: userManager.getOnlineCount(),
+    timestamp: new Date().toISOString()
+  });
+});
+
 const userManager = new UserManager();
 
 io.on('connection', (socket: Socket) => {
-  console.log('a user connected');
+  console.log('a user connected:', socket.id);
   userManager.addUser("randomName", socket);
+
   socket.on("disconnect", () => {
-    console.log("user disconnected");
+    console.log("user disconnected:", socket.id);
     userManager.removeUser(socket.id);
-  })
+  });
 });
 
 const PORT = Number(process.env.PORT) || 3000;
-server.listen(PORT);
-
-// server.listen(3000, () => {
-//     console.log('listening on *:3000');
-// });
+server.listen(PORT, () => {
+  console.log(`HiTalk Backend listening on port ${PORT}`);
+});

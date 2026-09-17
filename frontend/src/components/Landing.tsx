@@ -1,145 +1,206 @@
-// frontend/src/components/Landing.tsx 
-import { useEffect, useRef, useState } from "react"
+// frontend/src/components/Landing.tsx
+import { useEffect, useRef, useState } from "react";
 import { Room } from "./Room";
 import { Header } from "./Header";
 import { Footer } from "./Footer";
-import { Sparkles } from "lucide-react";
+import { Sparkles, Shield, Video, VideoOff, ArrowRight } from "lucide-react";
 
 export const Landing = () => {
-    const [name, setName] = useState("");
-    const [localAudioTrack, setLocalAudioTrack] = useState<MediaStreamTrack | null>(null);
-    const [localVideoTrack, setlocalVideoTrack] = useState<MediaStreamTrack | null>(null);
-    const videoRef = useRef<HTMLVideoElement>(null);
+  const [name, setName] = useState("");
+  const [localAudioTrack, setLocalAudioTrack] = useState<MediaStreamTrack | null>(null);
+  const [localVideoTrack, setLocalVideoTrack] = useState<MediaStreamTrack | null>(null);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [joined, setJoined] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
 
-    const [joined, setJoined] = useState(false);
+  const getCam = async () => {
+    try {
+      setCameraError(null);
+      const stream = await window.navigator.mediaDevices.getUserMedia({
+        video: {
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+          facingMode: "user"
+        },
+        audio: true
+      });
+      const audioTrack = stream.getAudioTracks()[0] || null;
+      const videoTrack = stream.getVideoTracks()[0] || null;
+      setLocalAudioTrack(audioTrack);
+      setLocalVideoTrack(videoTrack);
 
-    const getCam = async () => {
-        const stream = await window.navigator.mediaDevices.getUserMedia({
-            video: true,
-            audio: true
-        })
-        const audioTrack = stream.getAudioTracks()[0]
-        const videoTrack = stream.getVideoTracks()[0]
-        setLocalAudioTrack(audioTrack);
-        setlocalVideoTrack(videoTrack);
-        if (!videoRef.current) {
-            return;
-        }
-        videoRef.current.srcObject = new MediaStream([videoTrack])
-        videoRef.current.play();
+      if (videoRef.current && videoTrack) {
+        videoRef.current.srcObject = new MediaStream([videoTrack]);
+        videoRef.current.play().catch(() => {});
+      }
+    } catch (err: any) {
+      console.warn("Camera/Mic access note:", err);
+      if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
+        setCameraError("Camera/Microphone permission was denied. Please allow camera permissions in your browser to chat.");
+      } else if (err.name === "NotFoundError" || err.name === "DevicesNotFoundError") {
+        setCameraError("No camera or microphone device found. Please connect a webcam.");
+      } else {
+        setCameraError("Unable to access camera or microphone. Please check your browser settings.");
+      }
     }
+  };
 
-    useEffect(() => {
-        if (videoRef && videoRef.current) {
-            getCam()
-        }
-    }, [videoRef]);
+  useEffect(() => {
+    getCam();
+  }, []);
 
-    if (!joined) {
-        
+  const handleJoin = () => {
+    if (name.trim()) {
+      setJoined(true);
+    }
+  };
 
-return (
-  <div className="min-h-screen w-full bg-zinc-950 text-zinc-100 flex flex-col">
-    <Header />
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" && name.trim()) {
+      handleJoin();
+    }
+  };
 
-    {/* MAIN CONTENT */}
-    <main className="flex-1 max-w-7xl mx-auto w-full px-4 md:px-8 py-6">
-      <div className="rounded-2xl border border-zinc-800 bg-zinc-900 flex flex-col md:flex-row overflow-hidden">
+  if (!joined) {
+    return (
+      <div className="min-h-screen w-full bg-zinc-950 text-zinc-100 flex flex-col">
+        <Header />
 
-        {/* JOIN PANEL (TOP ON MOBILE) */}
-        <div className="w-full md:w-1/2 flex flex-col justify-center bg-zinc-950 md:border-l border-zinc-800 px-6 md:px-10 py-6 order-1 md:order-2">
-          <div className="max-w-md mx-auto w-full">
-            <h2 className="text-lg font-medium mb-3 text-center">
-              Start a conversation
-            </h2>
+        {/* MAIN CONTENT */}
+        <main className="flex-1 max-w-7xl mx-auto w-full px-4 md:px-8 py-8 flex items-center">
+          <div className="rounded-3xl border border-zinc-800/80 bg-zinc-900/60 backdrop-blur-md flex flex-col md:flex-row overflow-hidden w-full shadow-2xl">
+            {/* CONTENT / HERO */}
+            <div className="w-full md:w-1/2 flex flex-col justify-center px-6 md:px-12 py-10 order-2 md:order-1">
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 text-xs font-medium w-max mb-6">
+                <Shield size={14} />
+                <span>Next-Gen Safe 1v1 Video Chat</span>
+              </div>
 
-            <div className="w-full aspect-video rounded-xl overflow-hidden bg-black border border-zinc-800 mb-4">
-              <video
-                autoPlay
-                ref={videoRef}
-                className="w-full h-full object-cover"
-              />
+              <h1 className="text-3xl md:text-5xl font-bold leading-tight mb-4 tracking-tight">
+                Talk to strangers.<br />
+                <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 via-purple-400 to-pink-400">
+                  Safely & Anonymously.
+                </span>
+              </h1>
+
+              <p className="text-zinc-400 text-sm md:text-base mb-8 max-w-md leading-relaxed">
+                Connect instantly with people worldwide. Packed with real-time AI nudity protection, identity-shielding face masks, and zero-latency WebRTC.
+              </p>
+
+              <ul className="space-y-3.5 text-sm mb-8">
+                <li className="flex items-center gap-3 text-zinc-300">
+                  <div className="p-1 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                    <Shield size={16} />
+                  </div>
+                  <span>Real-time AI nudity and content violation protection</span>
+                </li>
+
+                <li className="flex items-center gap-3 text-zinc-300">
+                  <div className="p-1 rounded-md bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+                    <Sparkles size={16} />
+                  </div>
+                  <span>Real-time face masks & privacy blur if you prefer not to reveal your face</span>
+                </li>
+
+                <li className="flex items-center gap-3 text-zinc-300">
+                  <div className="p-1 rounded-md bg-purple-500/10 text-purple-400 border border-purple-500/20">
+                    <Video size={16} />
+                  </div>
+                  <span>Ultra-fast skipping (<kbd className="px-1 py-0.5 bg-zinc-800 rounded text-xs font-mono">Esc</kbd>) and random queue matching</span>
+                </li>
+              </ul>
             </div>
 
-            <input
-              type="text"
-              placeholder="Your name"
-              onChange={(e) => setName(e.target.value)}
-              className="w-full px-4 py-3 mb-4 rounded-lg bg-zinc-900 border border-zinc-800 text-sm placeholder-zinc-500 focus:outline-none focus:border-zinc-600"
-            />
+            {/* JOIN PANEL */}
+            <div className="w-full md:w-1/2 flex flex-col justify-center bg-zinc-950/80 md:border-l border-zinc-800/80 px-6 md:px-12 py-10 order-1 md:order-2">
+              <div className="max-w-md mx-auto w-full">
+                <h2 className="text-xl font-bold mb-1 text-center text-white">
+                  Get Started
+                </h2>
+                <p className="text-xs text-zinc-400 text-center mb-6">
+                  Pick a nickname and preview your camera feed before jumping in
+                </p>
 
-            <button
-              disabled={!name.trim()}
-              onClick={() => setJoined(true)}
-              className={`w-full py-3 rounded-lg text-sm font-medium transition
-                ${
-                  name.trim()
-                    ? "bg-white text-black hover:bg-zinc-200"
-                    : "bg-zinc-800 text-zinc-500 cursor-not-allowed"
-                }`}
-            >
-              Join now
-            </button>
+                {/* Webcam Preview Tile */}
+                <div className="w-full aspect-video rounded-2xl overflow-hidden bg-black border border-zinc-800 relative mb-5 shadow-inner">
+                  {cameraError ? (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-zinc-950">
+                      <VideoOff className="w-10 h-10 text-red-400 mb-2" />
+                      <p className="text-xs text-red-300 leading-relaxed mb-3">
+                        {cameraError}
+                      </p>
+                      <button
+                        onClick={getCam}
+                        className="px-4 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-white rounded-lg text-xs font-medium transition-colors"
+                      >
+                        Retry Camera
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <video
+                        autoPlay
+                        muted
+                        playsInline
+                        ref={videoRef}
+                        className="w-full h-full object-cover scale-x-[-1]"
+                      />
+                      <div className="absolute bottom-3 left-3 bg-black/60 backdrop-blur-md px-2.5 py-1 rounded-md text-[11px] text-zinc-300 border border-zinc-800">
+                        Camera Ready
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* Nickname Input */}
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-400 mb-1.5">
+                      Your Nickname
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Alex, Stranger123..."
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      onKeyDown={handleKeyDown}
+                      maxLength={25}
+                      className="w-full px-4 py-3 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-sm placeholder-zinc-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all"
+                    />
+                  </div>
+
+                  <button
+                    disabled={!name.trim()}
+                    onClick={handleJoin}
+                    className={`w-full py-3.5 rounded-xl text-sm font-semibold transition-all flex items-center justify-center gap-2 ${
+                      name.trim()
+                        ? "bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/30 cursor-pointer active:scale-[0.99]"
+                        : "bg-zinc-800 text-zinc-500 cursor-not-allowed"
+                    }`}
+                  >
+                    <span>Start Video Chat</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+
+                  <p className="text-[11px] text-zinc-500 text-center">
+                    By clicking Start, you agree to our Community Guidelines. Nudity, harassment, and illegal content result in immediate bans.
+                  </p>
+                </div>
+              </div>
+            </div>
           </div>
-        </div>
+        </main>
 
-        {/* CONTENT / FEATURES */}
-        <div className="w-full md:w-1/2 flex flex-col justify-center px-6 md:px-10 py-8 order-2 md:order-1">
-  <h1 className="text-3xl md:text-4xl font-semibold leading-tight mb-4">
-    Talk to strangers.<br />
-    Safely.
-  </h1>
-
-  <p className="text-zinc-400 text-sm md:text-base mb-6 max-w-md">
-    A real-time anonymous video chat platform designed with privacy,
-    safety, and performance at its core.
-  </p>
-
-  <ul className="space-y-4 text-sm md:text-base mb-8">
-  <li className="flex gap-3">
-    <Sparkles size={16} className="text-zinc-500 mt-1" />
-    AI-powered nudity and abuse detection in live video
-  </li>
-
-  <li className="flex gap-3">
-    <Sparkles size={16} className="text-zinc-500 mt-1" />
-    Real-time face filters, masks, and visual effects
-  </li>
-
-  <li className="flex gap-3">
-    <Sparkles size={16} className="text-zinc-500 mt-1" />
-    Full chat control - mute, pause, skip instantly
-  </li>
-
-  <li className="flex gap-3">
-    <Sparkles size={16} className="text-zinc-500 mt-1" />
-    No login, no tracking, completely anonymous conversations
-  </li>
-
-  <li className="flex gap-3">
-    <Sparkles size={16} className="text-zinc-500 mt-1" />
-    Optimized for smooth, low-latency video chatting worldwide
-  </li>
-</ul>
-
-<p className="text-sm text-zinc-500 mt-3 py-2">
-Your support keeps HiTalk alive 💙 it helps us maintain and improve HiTalk.
-</p>
-
-  <button className="self-start px-5 py-2.5 text-sm font-medium rounded-md border border-zinc-700 hover:bg-zinc-800 transition">
-    Support HiTalk
-  </button>
-</div>
-
-
+        <Footer />
       </div>
-    </main>
+    );
+  }
 
-    <Footer />
-  </div>
-);
-
-    }
-
-    return <Room name={name} localAudioTrack={localAudioTrack} localVideoTrack={localVideoTrack} />
-}
+  return (
+    <Room
+      name={name}
+      localAudioTrack={localAudioTrack}
+      localVideoTrack={localVideoTrack}
+    />
+  );
+};
