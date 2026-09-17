@@ -5,7 +5,7 @@ dotenv.config();
 import { Socket } from "socket.io";
 import http from "http";
 
-import express from 'express';
+import express, { Request, Response } from 'express';
 import { Server } from 'socket.io';
 import { UserManager } from "./managers/UserManger";
 
@@ -18,20 +18,9 @@ const io = new Server(server, {
   }
 });
 
-
-// const io = new Server(server, {
-//   cors: {
-//     origin: [
-//       "https://hitalk.vercel.app"
-//     ],
-//     methods: ["GET", "POST"]
-//   }
-// });
-
-
 app.use(express.json());
 
-app.get("/health", (req, res) => {
+app.get("/health", (req: Request, res: Response) => {
   res.json({
     status: "ok",
     online: userManager.getOnlineCount(),

@@ -207,7 +207,7 @@ export class UserManager {
             this.roomManager.onAnswer(roomId, sdp, socket.id);
         })
 
-        socket.on("add-ice-candidate", ({candidate, roomId, type}) => {
+        socket.on("add-ice-candidate", ({candidate, roomId, type}: {candidate: any, roomId: string, type?: "sender" | "receiver"}) => {
             this.roomManager.onIceCandidates(roomId, socket.id, candidate, type);
         });
 
